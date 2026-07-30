@@ -96,17 +96,102 @@ shutdown_server() {
     return "$return_val"
 }
 
-# Set or insert if missing
-set_ini_value() {
+# Insert key=value only if the key is not already present; never overwrites
+# an existing value. This lets a user-provided or previously-seeded config
+# file remain authoritative across restarts.
+seed_ini_value() {
     local file="$1"
     local key="$2"
     local value="$3"
 
-    if grep -q "^${key}=" "$file" 2>/dev/null; then
-        sed -i "s|^${key}=.*|${key}=${value}|" "$file"
-    else
+    if ! grep -q "^${key}=" "$file" 2>/dev/null; then
         echo "${key}=${value}" >> "$file"
     fi
+}
+
+# Overwrite key=value unconditionally, inserting it if absent. Unlike
+# seed_ini_value, this always wins over whatever the ini currently has. Use
+# only for values that should be managed purely via the environment (e.g.
+# secrets kept in .env) rather than ever committed to a config file. Filters
+# the existing line out with grep and appends the new one via a plain echo
+# (not sed), so arbitrary values - including sed-special characters like
+# & | \ - can't corrupt the file.
+force_ini_value() {
+    local file="$1"
+    local key="$2"
+    local value="$3"
+    local tmp
+
+    tmp=$(mktemp)
+    grep -v "^${key}=" "$file" 2>/dev/null > "$tmp"
+    echo "${key}=${value}" >> "$tmp"
+    mv "$tmp" "$file"
+}
+
+# Read a key's current value out of an ini file, falling back to a default
+# if the file or key is absent. Presence is detected via grep's exit status
+# (not string emptiness) so an intentionally-empty value (e.g. RCONPassword=)
+# is preserved rather than replaced by the fallback.
+get_ini_value() {
+    local file="$1"
+    local key="$2"
+    local default="$3"
+    local line
+
+    if [ -f "$file" ] && line=$(grep -m1 "^${key}=" "$file" 2>/dev/null); then
+        printf '%s' "${line#*=}" | tr -d '\r'
+    else
+        printf '%s' "$default"
+    fi
+}
+
+# Remove per-deployment world/character identity fields (ResetID,
+# ServerPlayerID, Seed) from a freshly seeded ini. These are generated once
+# by the game engine for a specific world instance and must never be copied
+# in verbatim from a template/backup ini - doing so would make a genuinely
+# new deployment (or a post-wipe redeploy) silently inherit another world's
+# identity instead of getting fresh values. RESET_ID/SERVER_PLAYER_ID/
+# WORLD_SEED env vars can still repopulate them afterward for a deliberate
+# restore/migration where the matching save data is also being restored.
+strip_world_identity() {
+    local file="$1"
+    local tmp
+
+    tmp=$(mktemp)
+    grep -vE '^(ResetID|ServerPlayerID|Seed)=' "$file" > "$tmp"
+    mv "$tmp" "$file"
+    LogWarn "Stripped ResetID/ServerPlayerID/Seed from seeded $(basename "$file") - fresh values will be generated unless RESET_ID/SERVER_PLAYER_ID/WORLD_SEED are set"
+}
+
+# Copy any pre-made config files from CONFIG_TEMPLATE_DIR into
+# CONFIG_DIR/Server, but only when the destination file doesn't already
+# exist. Lets a user bind-mount their own maintained .ini/.lua files and
+# have the server use them from the very first boot, without ever
+# clobbering runtime state on subsequent restarts.
+seed_config_files() {
+    local template_dir="${CONFIG_TEMPLATE_DIR:-/project-zomboid-config-template}"
+    local dest_dir="$CONFIG_DIR/Server"
+
+    [ -d "$template_dir" ] || return 0
+
+    LogAction "Seeding config files from $template_dir"
+    mkdir -p "$dest_dir"
+
+    local f base dest
+    for f in "$template_dir"/*; do
+        [ -f "$f" ] || continue
+        base="$(basename "$f")"
+        dest="$dest_dir/$base"
+        if [ -e "$dest" ]; then
+            LogInfo "Skipping $base (already present in $dest_dir)"
+        else
+            cp "$f" "$dest"
+            LogSuccess "Seeded $base"
+            if [ "$base" = "${SERVER_NAME}.ini" ]; then
+                strip_world_identity "$dest"
+            fi
+        fi
+    done
 }
 
 # Check if the admin password has been changed

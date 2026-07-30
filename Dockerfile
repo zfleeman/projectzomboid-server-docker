@@ -60,8 +60,10 @@ LABEL maintainer="support@indifferentbroccoli.com" \
 
 ENV HOME=/home/steam \
     CONFIG_DIR=/project-zomboid-config \
+    CONFIG_TEMPLATE_DIR=/project-zomboid-config-template \
     ADMIN_USERNAME=admin \
     ADMIN_PASSWORD=admin \
+    SERVER_PASSWORD="" \
     DEFAULT_PORT=16261 \
     UDP_PORT=16262 \
     RCON_PORT=27015 \

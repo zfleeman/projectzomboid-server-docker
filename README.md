@@ -33,7 +33,7 @@ Copy the .env.example file to a new file called .env file. Then use either `dock
 
 > [!IMPORTANT]
 > Please make sure to change the following in the .env:
-> RCON_PASSWORD/ADMIN_USERNAME/ADMIN_PASSWORD
+> RCON_PASSWORD/ADMIN_USERNAME/ADMIN_PASSWORD/SERVER_PASSWORD
 
 ### Docker compose
 
@@ -55,7 +55,10 @@ services:
     volumes:
       - ./server-files:/project-zomboid
       - ./server-data:/project-zomboid-config
+      - ./server-config-template:/project-zomboid-config-template:ro
 ```
+
+The `server-config-template` mount is optional — see [Configuration Files](#configuration-files) below.
 
 Then run:
 
@@ -72,16 +75,28 @@ docker run -d \
     --stop-timeout 30 \
     -p 16261:16261/udp \
     -p 16262:16262/udp \
-    -p 27015:27015/tcp \
     --env-file .env \
     -v ./server-files:/project-zomboid \
     -v ./server-data:/project-zomboid-config \
+    -v ./server-config-template:/project-zomboid-config-template:ro \
     indifferentbroccoli/projectzomboid-server-docker
 ```
 
 ## Environment Variables
 
-The following environment variables control server behaviour:
+The following environment variables control server behaviour, in four groups:
+
+- **Always applied** — docker/infra-level settings, or JVM settings in `ProjectZomboid64.json`.
+- **First-boot seed defaults only** — once the `<SERVER_NAME>.ini` has a value for that key
+  (whether seeded from these defaults, seeded from your own [config files](#configuration-files),
+  or hand-edited), the ini owns it and these env vars are ignored on every subsequent restart.
+- **Secret overrides** — always win over the ini when set, so the value can be managed purely via
+  `.env` and never committed to a config file. Leave unset to let the ini's existing value stand.
+- **World identity overrides** — normally left unset so the game engine generates fresh values for
+  a new deployment. Only set these for a deliberate restore/migration. See
+  [Configuration Files](#configuration-files).
+
+**Always applied:**
 
 | Variable                                          | Default                                                                                       | Info                                                                                                                                                |
 |---------------------------------------------------|-----------------------------------------------------------------------------------------------|-----------------------------------------------------------------------------------------------------------------------------------------------------|
@@ -89,12 +104,8 @@ The following environment variables control server behaviour:
 | PGID                                              | 1000                                                                                          | Group ID the server runs as. Required.                                                                                                              |
 | ADMIN_USERNAME                                    | admin                                                                                         | Admin username                                                                                                                                      |
 | ADMIN_PASSWORD                                    | CHANGEME                                                                                      | Admin password. Please change this before starting the server.                                                                                      |
-| RCON_PASSWORD                                     |                                                                                               | RCON password                                                                                                                                       |
-| RCON_PORT                                         | 27015                                                                                         | The port for the RCON (Remote Console)                                                                                                              |
-| SERVER_NAME                                       | pzserver                                                                                      | Name of the server/map                                                                                                                              |
-| DEFAULT_PORT                                      | 16261                                                                                         | Default starting port for player data.                                                                                                              |
-| UDP_PORT                                          | 16262                                                                                         | UDP port. Minimum=0 Maximum=65535                                                                                                                   |
-| MAX_PLAYERS                                       | 32                                                                                            | Maximum number of players that can be on the server at one time.                                                                                    |
+| SERVER_NAME                                       | pzserver                                                                                      | Name of the server/map. Determines the `<SERVER_NAME>.ini`/`.lua` filenames — can't be sourced from the ini itself.                                 |
+| CONFIG_TEMPLATE_DIR                               | /project-zomboid-config-template                                                             | Optional directory of pre-made `.ini`/`.lua` files to seed into `server-data/Server/` on first boot. See [Configuration Files](#configuration-files).|
 | MEMORY_XMX_GB                                     | 8                                                                                             | Server maximum memory allocation in GB. Sets -Xmx in ProjectZomboid64.json                                                                         |
 | MEMORY_XMS_GB                                     |                                                                                               | Optional: Server initial memory allocation in GB. Sets -Xms in ProjectZomboid64.json. If not specified, only -Xmx is configured                    |
 | VM_ARGS                                           |                                                                                               | Optional: extra JVM args (comma-separated) appended to vmArgs in ProjectZomboid64.json.                                                             |
@@ -103,27 +114,79 @@ The following environment variables control server behaviour:
 | STEAM_VAC                                         | true                                                                                          | Enable Steam VAC anti-cheat.                                                                                                                        |
 | USE_STEAM                                         | true                                                                                          | Whether the server is Steam-enabled.                                                                                                                |
 
+**Secret overrides (always wins over the ini when set):**
+
+| Variable                                          | Default                                                                                       | Info                                                                                                                                                |
+|---------------------------------------------------|-----------------------------------------------------------------------------------------------|-----------------------------------------------------------------------------------------------------------------------------------------------------|
+| SERVER_PASSWORD                                   |                                                                                               | Password clients need to join the server (the ini's `Password` field).                                                                              |
+
+**First-boot seed defaults only (ini owns it thereafter):**
+
+| Variable                                          | Default                                                                                       | Info                                                                                                                                                |
+|---------------------------------------------------|-----------------------------------------------------------------------------------------------|-----------------------------------------------------------------------------------------------------------------------------------------------------|
+| RCON_PASSWORD                                     |                                                                                               | RCON password. Seeds `RCONPassword` in the ini; the effective (ini) value is what's actually used to connect internally for graceful save/shutdown. |
+| RCON_PORT                                         | 27015                                                                                         | The port for the RCON (Remote Console). Seeds `RCONPort` in the ini; same effective-value behavior as RCON_PASSWORD.                                |
+| DEFAULT_PORT                                      | 16261                                                                                         | Default starting port for player data. Seeds `DefaultPort` in the ini.                                                                              |
+| UDP_PORT                                          | 16262                                                                                         | UDP port. Minimum=0 Maximum=65535. Seeds `UDPPort` in the ini.                                                                                       |
+| MAX_PLAYERS                                       | 32                                                                                            | Maximum number of players that can be on the server at one time. Seeds `MaxPlayers` in the ini.                                                     |
+
+> [!IMPORTANT]
+> If a seeded or hand-edited ini's `DefaultPort`/`UDPPort`/`RCONPort` ends up different from what
+> you've published in your compose file's `ports:` mapping, external connectivity breaks. Keep them
+> in sync manually — this image has no way to know what's published on the host.
+
+**World identity overrides (restore/migration only):**
+
+| Variable                                          | Default                                                                                       | Info                                                                                                                                                |
+|---------------------------------------------------|-----------------------------------------------------------------------------------------------|-----------------------------------------------------------------------------------------------------------------------------------------------------|
+| RESET_ID                                          |                                                                                               | Seeds the ini's `ResetID`. Leave unset for a new/wiped deployment.                                                                                   |
+| SERVER_PLAYER_ID                                  |                                                                                               | Seeds the ini's `ServerPlayerID`. Leave unset for a new/wiped deployment.                                                                            |
+| WORLD_SEED                                        |                                                                                               | Seeds the ini's `Seed` (world generation seed). Leave unset for a new/wiped deployment.                                                              |
+
 ## Configuration Files
 
-These files are stored in your `server-data` volume (`./server-data` on the host), under `Server/`. They persist across container restarts and can be edited directly while the server is stopped.
+These files live in your `server-data` volume (`./server-data` on the host), under `Server/`. They
+persist across container restarts and can be edited directly while the server is stopped.
+
+To avoid the game server generating blank templated files on first run, mount a directory of your
+own pre-made files at `CONFIG_TEMPLATE_DIR` (default `/project-zomboid-config-template`, e.g.
+`./server-config-template` in the compose example above). On startup, any file in that directory is
+copied into `server-data/Server/` **only if a file of that name isn't already there** — so this only
+matters for a brand-new server/map. Once a file exists (seeded or hand-edited), it's never
+overwritten again, including by the env vars above.
+
+> [!IMPORTANT]
+> `ResetID`, `ServerPlayerID`, and `Seed` in `<SERVER_NAME>.ini` identify a specific world/character
+> instance — they're generated once by the game engine and are not template config. If you're
+> seeding a template ini copied from another deployment (or redeployed after a wipe), these three
+> fields are automatically stripped out of the copy so the engine generates fresh ones, exactly like
+> a genuinely new server would get. If you're deliberately restoring or migrating a specific world
+> (and are also restoring its matching save data), set `RESET_ID`/`SERVER_PLAYER_ID`/`WORLD_SEED` to
+> the original values to preserve that world's identity instead.
 
 ### `<SERVER_NAME>.ini`
 
 **Path:** `server-data/Server/<SERVER_NAME>.ini`
 
-The main server settings file. Controls gameplay options such as PvP, loot respawn, safehouse rules, anti-cheat, player limits, and more. This file is generated by the server on first run. Edit it directly to configure anything not exposed as an environment variable.
+The main server settings file. Controls gameplay options such as PvP, loot respawn, safehouse rules, anti-cheat, player limits, and more. Edit it directly (or provide your own via `CONFIG_TEMPLATE_DIR`) to configure anything not covered by an always-applied environment variable.
 
 ### `<SERVER_NAME>_SandboxVars.lua`
 
 **Path:** `server-data/Server/<SERVER_NAME>_SandboxVars.lua`
 
-Controls sandbox/world settings such as zombie population, loot abundance, season, time of day, and other in-world difficulty options. Generated by the server on first run. Changes take effect on server restart.
+Controls sandbox/world settings such as zombie population, loot abundance, season, time of day, and other in-world difficulty options. Changes take effect on server restart.
 
 ### `<SERVER_NAME>_spawnregions.lua`
 
 **Path:** `server-data/Server/<SERVER_NAME>_spawnregions.lua`
 
-Defines the spawn regions available to players when they first join. Each region maps to a named area on the map. You can restrict or expand available spawn points by editing this file. A default is created on first run based on the active map.
+Defines the spawn regions available to players when they first join. Each region maps to a named area on the map. Each entry can either point at a bundled map's own `spawnpoints.lua`, or at a custom `serverfile` — see below.
+
+### `<SERVER_NAME>_spawnpoints.lua`
+
+**Path:** `server-data/Server/<SERVER_NAME>_spawnpoints.lua`
+
+Optional. Defines a custom set of spawn coordinates (`worldX`/`worldY`/`posX`/`posY`) for a spawn region, for when you want players spawning somewhere other than a bundled map's default spawnpoints. Only takes effect if `_spawnregions.lua` has an entry with a matching `serverfile` pointing at it.
 
 ## Developer information
 

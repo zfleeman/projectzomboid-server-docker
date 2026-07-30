@@ -13,6 +13,8 @@ else
     groupmod -o -g "${PGID}" steam
 fi
 
+seed_config_files
+
 chown -R steam:steam /project-zomboid /project-zomboid-config /home/steam/
 
 cat /branding
