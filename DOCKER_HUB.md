@@ -1,7 +1,10 @@
-# Project Zomboid Server (B42 Unstable Supported)
+# Project Zomboid Server (Build 41 & 42 Supported)
 
-A Dockerized Project Zomboid dedicated server. Handles installing/updating the server via
-Steam/DepotDownloader, RCON, and first-boot config seeding, so you just supply env vars and volumes.
+A Dockerized Project Zomboid dedicated server. Installs and runs the server via Steam (using
+DepotDownloader) from **any Steam branch** you choose — set `SERVER_BRANCH` to target a specific
+branch (e.g. `unstable` for Build 42 Unstable, `legacy41` for Build 41), or leave it unset to
+install from the default public, non-beta branch. Build 42 has been confirmed working with this
+image. Also handles RCON and first-boot config seeding, so you just supply env vars and volumes.
 
 > [!IMPORTANT]
 > Using Docker Desktop with WSL2 on Windows will result in a very slow download!
