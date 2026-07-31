@@ -22,8 +22,10 @@ jobs:
         uses: docker/metadata-action@v5
         with:
           images: |
-            ${{ github.repository }}
-          tags: 'type=raw,value=dev'
+            zachfleeman/projectzomboid-server-docker
+          tags: |
+            type=sha,format=short,prefix=
+            type=raw,value=main
           flavor: latest=false
       - name: Docker - Build / Push
         uses: docker/build-push-action@v6
