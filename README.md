@@ -14,7 +14,13 @@ Eat lag for breakfast
 
 [Try our Project Zomboid Server hosting free for 2 days!](https://indifferentbroccoli.com/project-zomboid-server-hosting)
 
-# Project Zomboid Server Docker (B42 Unstable Supported)
+# Project Zomboid Server Docker (Build 41 & 42 Supported)
+
+This image installs and runs the Project Zomboid dedicated server via Steam (using
+DepotDownloader) and can install and run **any Steam branch** of the app, not just the default
+one — set `SERVER_BRANCH` to target a specific branch (e.g. `unstable` for Build 42 Unstable,
+`legacy41` for Build 41). Leave it unset to install from the default public, non-beta branch.
+Build 42 has been confirmed working with this image.
 
 > [!IMPORTANT]
 > Using Docker Desktop with WSL2 on Windows will result in a very slow download!
