@@ -25,7 +25,7 @@ jobs:
             zachfleeman/projectzomboid-server-docker
           tags: |
             type=sha,format=short,prefix=
-            type=raw,value=main
+            type=raw,value=latest
           flavor: latest=false
       - name: Docker - Build / Push
         uses: docker/build-push-action@v6
